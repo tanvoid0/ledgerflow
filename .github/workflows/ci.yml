@@ -18,8 +18,11 @@ jobs:
           cache: maven
       # ITs spin up Postgres/Redpanda themselves via Testcontainers, which needs a real Docker
       # daemon — the ubuntu-latest runner has one. No coverage gate.
-      # No -T1C: the Redpanda Testcontainers image segfaults (exit 139) when two modules
-      # start one concurrently, so modules build one at a time.
+      # Each Redpanda takes ~11k of the kernel's async-I/O events and aborts (exit 139) when
+      # it can't get them. The runner's aio-max-nr of 65536 fits five, and every cached Spring
+      # test context keeps its own, so settlement-service's ITs alone run out. Room for ~95.
+      # Still no -T1C: modules build one at a time.
+      - run: sudo sysctl -w fs.aio-max-nr=1048576
       - run: ./mvnw -B verify
       - uses: aquasecurity/setup-trivy@v0.3.1
         with:
