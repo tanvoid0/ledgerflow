@@ -3,7 +3,7 @@ name: ledgerflow   # the group Docker Desktop shows, and the prefix on the volum
 services:
   postgres:
     # pinned to the digest the cluster runs, not just the tag - see k8s/infra/postgres.yaml
-    image: postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f
+    image: postgres:18@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
     container_name: ledgerflow-postgres
     environment:
       POSTGRES_USER: ledgerflow
@@ -15,14 +15,16 @@ services:
     command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
     volumes:
       - "./init-databases.sh:/docker-entrypoint-initdb.d/init.sh"
-      - "pgdata:/var/lib/postgresql/data"
+      # the 18 image keeps its data in /var/lib/postgresql/18/docker and refuses a mount at the old .../data;
+      # a volume made by 17 will not start under 18: `docker compose down -v` once
+      - "pgdata:/var/lib/postgresql"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ledgerflow"]
       interval: 5s
       retries: 10
 
   redpanda:
-    image: redpandadata/redpanda:v25.2.1@sha256:218469e5d088757bb2c3ff4c5e272f7eebdc4e94c933e6e15aff10b845cbcd07
+    image: redpandadata/redpanda:v26.2.3@sha256:9e83cfa99278f30d0133271c26bf670cd69c94ffa6ba0b42830dd0c3bd9dcfd9
     container_name: ledgerflow-redpanda
     command:
       - redpanda start
@@ -40,7 +42,7 @@ services:
       retries: 20
 
   redis:
-    image: redis:7-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+    image: redis:8-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0
     container_name: ledgerflow-redis
     # the balance read model. No volume on purpose: it is rebuilt from the log (scripts/rebuild-balance.sh)
     ports: ["6379:6379"]
@@ -50,7 +52,7 @@ services:
       retries: 10
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.3@sha256:357829ec7c4693397533035092ad13b0644bcc95ded311f33a3738c4d9e9bdba
+    image: quay.io/keycloak/keycloak:26.8@sha256:b0f60d489d51c5d113390bdf5461d4c06e6051be026c05549f2e1e10ec352bcc
     container_name: ledgerflow-keycloak
     command: ["start-dev", "--import-realm"]
     environment:
@@ -70,7 +72,7 @@ services:
       start_period: 30s
 
   lgtm:
-    image: grafana/otel-lgtm:0.33.0@sha256:475319e883b66594d1a2f22ef168c2459802bb94548e6f25d9782bd5f5c19a3a
+    image: grafana/otel-lgtm:0.34.0@sha256:b966ea107831d526d9eb8fe4d2d86c9e5731392fad9dce8296bcf2072031f07c
     container_name: ledgerflow-lgtm
     # Grafana on 3000 (admin / admin); the services push traces, metrics and logs to 4318 (OTLP over HTTP).
     # Tempo, Prometheus and Loki stay inside the container: one image instead of four services to run.

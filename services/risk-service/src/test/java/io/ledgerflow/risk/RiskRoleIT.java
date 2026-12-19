@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class RiskRoleIT {
 
-    static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:17")
+    static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:18")
             .withUsername("ledgerflow").withPassword("ledgerflow").withDatabaseName("account")
             .withCopyFileToContainer(MountableFile.forHostPath("../../infra/compose/init-databases.sh"), "/docker-entrypoint-initdb.d/init.sh");
 
