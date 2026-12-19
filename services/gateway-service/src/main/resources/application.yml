@@ -6,8 +6,6 @@ spring:
   application:
     name: gateway-service
   cloud:
-    compatibility-verifier:
-      enabled: false   # this train predates Boot 4.1; nothing routed here needs what changed since
     gateway:
       server:
         webmvc:
