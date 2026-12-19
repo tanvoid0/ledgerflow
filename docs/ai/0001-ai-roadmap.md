@@ -8,6 +8,9 @@ propose → human-fire → REFUNDED runs with the guard holding and the two keys
 `/insights/propose` matcher gap is **fixed and confirmed** — an `account-read` reader now reaches propose
 (HTTP 200). See `docs/ai/evals/phase{1,4}-*.md` for the run.
 
+**2026-12-19:** `refund_total(period)` shipped and `category_breakdown` totals are now per currency
+(Phase 1 Deferred, Phase 3 Fixed). Unit tests and the payment ITs pass; a live run is still to do.
+
 This sequences four AI capabilities onto LedgerFlow, ordered by portfolio
 impact and ascending risk, each building on the one before. The target LLM
 is the local **agent platform** — an OpenAI-compatible API (`/v1/chat/completions`,
@@ -151,10 +154,35 @@ phrased, streamed; a bad/unknown question declines instead of inventing.
   unavailable and completes, never a 500 (principle 3). Guard unit-tested (`QueryCatalogTest`,
   5 cases); golden Q→A set in `docs/ai/evals/phase1-insights.md`.
 
-**Deferred:** the React demo page in `web` (separate stack — the API is demoable over curl SSE
-meanwhile); `refund_total(period)` (no backing read endpoint yet — add with Phase 3's enriched
-projection, or a refund-total endpoint, rather than a cross-service aggregate in the gateway);
-live golden-eval run (needs the platform binary rebuilt per Probed #2 and the stack up).
+**Deferred (all three since closed):**
+- ~~The React demo page in `web`~~ — shipped 2026-11-07: the ops console's Assistant page
+  (`web/src/pages/admin/Assistant.tsx`, `/admin/assistant`) streams `POST /api/v1/insights` through
+  `askLedger` in `web/src/insights.ts`, and hosts Phase 4's propose + fire.
+- ~~`refund_total(period)`~~ — shipped 2026-12-19, as a refund-total endpoint on payment-service, not
+  a cross-service aggregate in the gateway. The gateway tool takes one param, `period`: required,
+  whitelisted, case-insensitive, one of `today`, `yesterday`, `last_7_days`, `last_30_days`,
+  `this_month`, `last_month`. Each is a UTC `[from, to)` window. A missing or unknown period is
+  rejected the same way as an unknown order status. The tool maps to the new
+  `GET /api/v1/payments/totals?kind=refund&from=…&to=…`, which reads Phase 3's `payment_enrichment`
+  read model and returns `{kind, from, to, totals: [{currency, count, totalMinor}]}`: one row per
+  currency, ordered by currency, never summed across currencies. An empty window gives `[]`. Access
+  is staff-only, the same as `/breakdown`. `TotalsQuery` returns 400 for a missing or unknown kind, a
+  missing or unparseable instant, an instant outside 1970-01-01 to 9999-12-31T23:59:59Z (Postgres
+  `timestamptz` can't hold every Java `Instant`, and that bind would fail as a 500), `from > to`, or a
+  span over 366 days. `from == to` is an empty window and gives `[]` (`today` asked at exactly
+  00:00 UTC, or `this_month` at the first instant of a month). Flyway `V7` adds a `(kind, created_at)`
+  index. Caveat: `created_at` is when the row was projected, not when the refund settled, so an event
+  replayed after a consumer outage counts in the window it was projected in. The window is computed
+  from a `now` passed to the pure `QueryCatalog.uri(tool, params, now)` (the bean passes
+  `Clock.systemUTC()`), so `QueryCatalogTest` pins every period. Tests: `QueryCatalogTest`
+  (`refundTotal_*`), `TotalsQueryTest`, `PaymentControllerTest`, and `GatewaySecurityConfigTest` rows
+  for `/totals` + `/breakdown`, plus `PaymentEnrichmentIT` (per-currency totals over a half-open window,
+  an empty window, bad input → 400, and `V7` applied by Flyway). Both services' suites are green with the
+  ITs (Testcontainers, 2026-12-19). **Not run yet:** a live run. The phrasing prompt now tells the
+  model that `*Minor` fields are minor units (4500 GBP is 45.00 GBP) and never to add currencies
+  together, which also covers `category_breakdown` and `recent_payments`.
+- ~~Live golden-eval run~~ — done 2026-11-08 (compose + platform, `gemma4:latest`). See
+  `docs/ai/evals/phase1-insights.md`. Cases 7–8 changed on 2026-12-19 and have not been re-run.
 
 ## Phase 2 — risk narration v2 + case investigation (extend `risk-service`)
 
@@ -194,8 +222,10 @@ answers from the record only; platform down → template, as today.
 - `ArchitectureTest` still green (the lib is `io.ledgerflow.llm`, outside the forbidden packages).
   Tests: `NarratorRenderTest` (validate/compose/clamp/fallback) + full suite 17/17.
 
-**Not verified live** (same reason as Phase 1): host stack down + platform binary rebuild pending.
-Against raw ollama a reasoning model may wrap the JSON and trip the parse → template; the real
+~~**Not verified live** (same reason as Phase 1): host stack down + platform binary rebuild pending.~~
+Superseded 2026-11-08: on the live stack the narrator wrote a structured case note, with a
+confidence, on a fresh REVIEW. See the status header and commit `81350fa`. No live run of the
+`/cases/{paymentId}/ask` follow-up is recorded. Against raw ollama a reasoning model may wrap the JSON and trip the parse → template; the real
 target is the proxy, where reasoning is split out of `content`. The fallback covers both.
 
 ## Phase 3 — event-stream enrichment / categorisation (async projection)
@@ -246,7 +276,7 @@ payment-service keeps its existing isolation.
 - Phase 1 loop closed: gateway `QueryCatalog` gains the whitelisted
   `category_breakdown` tool (param `kind` ∈ {payment, refund}, validated) → the
   new `GET /api/v1/payments/breakdown` read endpoint, which groups by category
-  with counts + totals. The assistant can now answer "break refunds down by
+  with counts + totals (per currency since 2026-12-19, see the Fixed note below). The assistant can now answer "break refunds down by
   category". Config `llm.*` (blank url by default).
 - Tests: `EnrichmentRenderTest` (validate/lowercase/truncate/fallback),
   `QueryCatalogTest` +2 (kind whitelist + unknown-kind reject),
@@ -257,10 +287,20 @@ payment-service keeps its existing isolation.
 only amount + kind, not the `beneficiary` (dropped after the `Requested` state),
 so categories are coarse. Richer tags would mean joining `PaymentRequested` over
 the stream (a second listener + correlation), deferred until a demo needs it.
-Live categorisation not run (host stack + platform down, same as phases 0–2);
-proven by the IT's fallback path + unit tests. This also partly answers Phase 1's
-deferred `refund_total(period)`: `category_breakdown(kind=refund)` gives per-
-category refund counts and totals.
+~~Live categorisation not run (host stack + platform down, same as phases 0–2);
+proven by the IT's fallback path + unit tests.~~ Superseded 2026-11-08: new
+payment and refund events were tagged live (status header). Phase 1's
+`refund_total(period)` no longer leans on `category_breakdown(kind=refund)`. It
+shipped 2026-12-19 on this read model (see Phase 1 Deferred).
+
+**Fixed (2026-12-19): `category_breakdown` totals are per currency.** `/breakdown`
+summed `amount_minor` across currencies, so a GBP refund and a EUR refund were
+added into one meaningless number. It now groups by `(category, currency)`:
+`Breakdown(category, currency, count, totalMinor)`, ordered by count desc, then
+category, then currency. The tool description tells the model that totals are
+per currency. Nothing in `web` reads `/breakdown`; only the assistant does.
+Tested in `PaymentControllerTest` and against Postgres in `PaymentEnrichmentIT`
+(GBP and EUR kept apart within one category). No live run yet.
 
 ## Phase 4 — agentic ops assistant with human-in-the-loop writes · capstone
 
@@ -382,8 +422,9 @@ the orderId; the fire re-validates server-side regardless, so a store would buy 
   ollama serves `/v1/embeddings` for an embedding model (`nomic-embed-text`
   verified on `:11434`). Fixed by declaring `Embeddings` on ollama, matching
   LM Studio (agent-platform commit `cf603b1`, `cargo test --lib`: 346 pass).
-  Takes effect once the running platform binary is rebuilt + restarted. RAG is
-  then reachable through the proxy with `nomic-embed-text`, no second endpoint.
+  Takes effect once the running platform binary is rebuilt + restarted (done:
+  rebuilt 2026-11-19, see Still open #2). RAG is then reachable through the proxy
+  with `nomic-embed-text`, no second endpoint.
 - **Native tool-calling** ⚠️ the proxy rejected a well-formed `tools` request
   twice (`bad_request`). Treat native function-calling as **not available** on
   this model/provider path until proven. Phases 1 and 4 therefore use
@@ -398,10 +439,19 @@ the orderId; the fire re-validates server-side regardless, so a store would buy 
 2. ~~Embeddings route for RAG~~ — resolved. `nomic-embed-text` is pulled and
    the platform now serves embeddings through the proxy for ollama (fix above),
    so RAG rides the one authenticated endpoint. Still not needed for Phase 1
-   (prompt-stuff the small catalog); the only remaining step is rebuilding the
-   running platform binary so the fix is live.
-3. **`insights` as a new service vs. an endpoint on web/gateway** (Phase 1) —
-   lean to an endpoint first, promote to a service only if it earns isolation.
+   (prompt-stuff the small catalog). ~~The only remaining step is rebuilding the
+   running platform binary so the fix is live.~~ Done (checked 2026-12-19, read
+   only): the daemon the portal runs was rebuilt 2026-11-19 from agent-platform
+   release `v0.7.6`, the tag the portal's sidecar fetch pins. The running binary
+   is byte-identical to that sidecar, and `cf603b1` is an ancestor of `v0.7.6`
+   (`git merge-base --is-ancestor`; every tag from `v0.7.4` carries it). LedgerFlow
+   has never called embeddings through the proxy, so RAG is still unused and the
+   live route is unproven.
+3. ~~**`insights` as a new service vs. an endpoint on web/gateway** (Phase 1)~~ —
+   resolved as shipped: an endpoint on the gateway (`POST /api/v1/insights`,
+   `AssistantController`), no new service. The assistant reads through the
+   gateway's own routed API with the caller's bearer, so it needs no DB, role or
+   pod of its own. The Phase 4 propose sits beside it (`/insights/propose`).
 4. ~~**Enrichment owner** (Phase 3)~~ — resolved: extend `payment-service` (it
    already owns the payments read model + refund traffic + the step-11 inbox). A
    new service would add a role/pod/chain for nothing. See Phase 3's Decision.

@@ -11,6 +11,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
@@ -61,8 +63,14 @@ public class Enrichment {
     /** The validated structured output. */
     record Tag(String category, String reasonSummary) {}
 
-    /** One grouped row for the assistant to phrase: how many, and the total, per category. */
-    public record Breakdown(String category, long count, long totalMinor) {}
+    /**
+     * One grouped row for the assistant to phrase: how many, and the total, per category and currency.
+     * Per currency because 10 GBP and 10 EUR are not 20 of anything; the model must not be handed a mixed sum.
+     */
+    public record Breakdown(String category, String currency, long count, long totalMinor) {}
+
+    /** How many, and the total, in one currency. Never summed across currencies, for the same reason as {@link Breakdown}. */
+    public record CurrencyTotal(String currency, long count, long totalMinor) {}
 
     /**
      * Tag the event and project it once. The LLM call is before {@link Inbox#once} on purpose: it must not
@@ -104,16 +112,34 @@ public class Enrichment {
         return new Tag(category, reason);
     }
 
-    /** payments or refunds grouped by category, newest-heaviest first. kind null = both kinds together. */
+    /** payments or refunds grouped by category and currency, heaviest first. kind null = both kinds together. */
     public List<Breakdown> breakdown(String kind) {
         return db.sql("""
-                        SELECT category, count(*) AS count, sum(amount_minor) AS total_minor
+                        SELECT category, currency, count(*) AS count, sum(amount_minor) AS total_minor
                           FROM payment_enrichment
                          WHERE (:kind IS NULL OR kind = :kind)
-                         GROUP BY category
-                         ORDER BY count DESC, category
+                         GROUP BY category, currency
+                         ORDER BY count DESC, category, currency
                         """)
                 .param("kind", kind)
                 .query(Breakdown.class).list();
+    }
+
+    /**
+     * One kind's count and total per currency, for rows in [from, to), ordered by currency; empty when nothing landed.
+     * Caveat: created_at is when this read model projected the row, not when the payment settled. The two are normally
+     * close, but an event replayed after a consumer outage counts in the window it was projected in.
+     */
+    public List<CurrencyTotal> totals(String kind, Instant from, Instant to) {
+        return db.sql("""
+                        SELECT currency, count(*) AS count, sum(amount_minor) AS total_minor
+                          FROM payment_enrichment
+                         WHERE kind = :kind AND created_at >= :from AND created_at < :to
+                         GROUP BY currency
+                         ORDER BY currency
+                        """)
+                .param("kind", kind)
+                .param("from", from.atOffset(ZoneOffset.UTC)).param("to", to.atOffset(ZoneOffset.UTC))
+                .query(CurrencyTotal.class).list();
     }
 }

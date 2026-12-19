@@ -31,7 +31,9 @@ public class LedgerAssistant {
     private static final String PHRASE_SYSTEM = """
             You answer a question about a payments ledger using ONLY the JSON rows provided.
             If the rows do not contain the answer, say so plainly. Be concise: give the number or the short
-            list the question asks for. Do not mention tools, JSON, or that you were given rows.""";
+            list the question asks for. Do not mention tools, JSON, or that you were given rows.
+            Fields ending in Minor are in the currency's minor units: totalMinor 4500 with currency GBP is 45.00 GBP.
+            State amounts in major units with their currency, and never add amounts in different currencies.""";
 
     private static final String PHRASE_USER = "Question: %s%nRows (JSON): %s";
 

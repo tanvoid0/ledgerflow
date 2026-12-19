@@ -18,6 +18,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -60,12 +61,50 @@ class PaymentControllerTest {
     }
 
     @Test
-    void breakdownGroupsByCategory() throws Exception {
-        when(enrichment.breakdown("refund")).thenReturn(List.of(new Enrichment.Breakdown("event-cancellation", 3, 13500)));
+    void breakdownGroupsByCategoryAndCurrency() throws Exception {
+        when(enrichment.breakdown("refund")).thenReturn(List.of(new Enrichment.Breakdown("event-cancellation", "GBP", 3, 13500)));
         mvc.perform(get("/api/v1/payments/breakdown").param("kind", "refund"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].category").value("event-cancellation"))
+                .andExpect(jsonPath("$[0].currency").value("GBP"))
                 .andExpect(jsonPath("$[0].count").value(3));
+    }
+
+    @Test
+    void totalsEchoTheWindowAndListOneRowPerCurrency() throws Exception {
+        var from = Instant.parse("2026-12-12T00:00:00Z");
+        var to = Instant.parse("2026-12-13T00:00:00Z");
+        when(enrichment.totals("refund", from, to)).thenReturn(List.of(
+                new Enrichment.CurrencyTotal("EUR", 1, 700), new Enrichment.CurrencyTotal("GBP", 3, 4500)));
+        mvc.perform(get("/api/v1/payments/totals").param("kind", "Refund").param("from", from.toString()).param("to", to.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.kind").value("refund"))
+                .andExpect(jsonPath("$.from").value("2026-12-12T00:00:00Z"))
+                .andExpect(jsonPath("$.to").value("2026-12-13T00:00:00Z"))
+                .andExpect(jsonPath("$.totals[0].currency").value("EUR"))
+                .andExpect(jsonPath("$.totals[1].currency").value("GBP"))
+                .andExpect(jsonPath("$.totals[1].count").value(3))
+                .andExpect(jsonPath("$.totals[1].totalMinor").value(4500));
+    }
+
+    @Test
+    void totalsRejectABadWindowBeforeTouchingTheReadModel() throws Exception {
+        mvc.perform(get("/api/v1/payments/totals").param("kind", "refund").param("from", "2026-12-12T00:00:00Z"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/payments/totals").param("kind", "wallets")
+                        .param("from", "2026-12-12T00:00:00Z").param("to", "2026-12-13T00:00:00Z"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(enrichment);
+    }
+
+    /** Same staff-only rule as /breakdown: refund totals are not a customer's to read. */
+    @Test
+    void aCustomerCannotReadTotals() throws Exception {
+        mvc.perform(get("/api/v1/payments/totals").param("kind", "refund")
+                        .param("from", "2026-12-12T00:00:00Z").param("to", "2026-12-13T00:00:00Z")
+                        .with(token(ALICE, "customer")))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(enrichment);
     }
 
     @Test

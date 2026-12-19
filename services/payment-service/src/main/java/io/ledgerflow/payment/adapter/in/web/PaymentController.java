@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -52,6 +53,9 @@ class PaymentController {
                           @Positive long amountMinor,
                           @NotBlank @Size(min = 3, max = 3) String currency,
                           @Size(max = 64) String beneficiary) {}
+
+    /** The /totals answer echoes the window it counted, so the assistant phrases the period it was actually given. */
+    record Totals(String kind, Instant from, Instant to, List<Enrichment.CurrencyTotal> totals) {}
 
     /**
      * 202, not 201: the payment exists, but three other services still have to answer. Poll the GET.
@@ -94,5 +98,23 @@ class PaymentController {
             throw new ErrorResponseException(HttpStatus.BAD_REQUEST);
         }
         return enrichment.breakdown(kind);
+    }
+
+    /**
+     * The assistant's refund_total: how many of one kind, and how much, per currency in [from, to).
+     * Staff-only like /breakdown (the chain's anyRequest). The params are optional to Spring only so that a missing
+     * one takes the same 400 path as a bad one: {@link TotalsQuery} holds every rule.
+     */
+    @GetMapping("/totals")
+    Totals totals(@RequestParam(required = false) String kind,
+                  @RequestParam(required = false) String from,
+                  @RequestParam(required = false) String to) {
+        TotalsQuery q;
+        try {
+            q = TotalsQuery.parse(kind, from, to);
+        } catch (IllegalArgumentException e) {
+            throw new ErrorResponseException(HttpStatus.BAD_REQUEST, e);
+        }
+        return new Totals(q.kind(), q.from(), q.to(), enrichment.totals(q.kind(), q.from(), q.to()));
     }
 }

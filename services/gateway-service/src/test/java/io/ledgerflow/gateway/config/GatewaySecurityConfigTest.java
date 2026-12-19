@@ -40,7 +40,7 @@ class GatewaySecurityConfigTest {
 
     @ParameterizedTest
     @CsvSource({"GET, /api/v1/stream", "GET, /api/v1/payments", "GET, /api/v1/cases", "GET, /api/v1/accounts",
-            "POST, /api/v1/batch/jobs/settlement", "POST, /api/v1/batch/executions/1/stop", "POST, /api/v1/holds",
+            "GET, /api/v1/payments/totals", "GET, /api/v1/payments/breakdown", "POST, /api/v1/batch/jobs/settlement", "POST, /api/v1/batch/executions/1/stop", "POST, /api/v1/holds",
             "POST, /api/v1/fx/faults", "POST, /api/v1/transfers", "GET, /actuator/metrics", "GET, /actuator/sbom/application",
             "GET, /api/v1/dev/prom/query", "GET, /api/v1/balances/" + BOB, "GET, /api/v1/balances/" + BOB + "/MAIN"})
     void aCustomerIsForbiddenStaffPathsAndOtherAccounts(String method, String path) throws Exception {
@@ -72,7 +72,7 @@ class GatewaySecurityConfigTest {
 
     @ParameterizedTest
     @CsvSource({"GET, /api/v1/stream, 200", "GET, /api/v1/payments, 200", "GET, /api/v1/balances/" + BOB + ", 200",
-            "GET, /actuator/metrics, 200", "POST, /api/v1/batch/jobs/settlement, 403", "POST, /api/v1/batch/executions/1/stop, 403",
+            "GET, /api/v1/payments/totals, 200", "GET, /api/v1/payments/breakdown, 200", "GET, /actuator/metrics, 200", "POST, /api/v1/batch/jobs/settlement, 403", "POST, /api/v1/batch/executions/1/stop, 403",
             "POST, /api/v1/holds, 403", "POST, /api/v1/fx/faults, 403", "POST, /api/v1/transfers, 403", "GET, /api/v1/dev/prom/query, 403"})
     void aReaderReadsButNeverWrites(String method, String path, int expected) throws Exception {
         mvc.perform(request(HttpMethod.valueOf(method), path).with(token("reader", "account-read"))).andExpect(status().is(expected));
