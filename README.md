@@ -5,7 +5,7 @@ captures or refunds it, run across eight services that talk only by events.
 No distributed transaction anywhere, and no path by which the risk model that
 scores every payment can move money.
 
-Java 25 · Spring Boot 4.1 · Maven multi-module · PostgreSQL 17 · Redpanda · Redis · OpenTelemetry + Grafana LGTM · k6 · Docker
+Java 25 · Spring Boot 4.2 · Maven multi-module · PostgreSQL 18 · Redpanda · Redis · OpenTelemetry + Grafana LGTM · k6 · Docker
 
 ## Walkthrough
 

@@ -18,7 +18,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.integration.channel.DirectChannel;
-import org.springframework.integration.channel.QueueChannel;
 import org.springframework.integration.dsl.IntegrationFlow;
 import org.springframework.integration.dsl.Transformers;
 import org.springframework.integration.kafka.dsl.Kafka;
@@ -58,9 +57,11 @@ class RemoteChunkingConfig {
         return new DirectChannel();
     }
 
+    // Batch 6.1 pushes replies: the manager step's writer subscribes a router when it is built, which queues
+    // each reply under its job instance, so this channel only hands over and needs no buffer of its own
     @Bean
-    QueueChannel chunkReplies() {
-        return new QueueChannel();
+    DirectChannel chunkReplies() {
+        return new DirectChannel();
     }
 
     // no .processor() here on purpose: the manager only reads and ships: no processor means the chunk goes out
@@ -70,7 +71,7 @@ class RemoteChunkingConfig {
     @Bean
     TaskletStep lineItemsChunkingStep(JobRepository jobRepository, PlatformTransactionManager tx,
                                        JdbcPagingItemReader<SettlementItem> pagingItemReader,
-                                       DirectChannel chunkRequestsOut, QueueChannel chunkReplies) {
+                                       DirectChannel chunkRequestsOut, DirectChannel chunkReplies) {
         return new RemoteChunkingManagerStepBuilder<SettlementItem, SettlementLine>("lineItemsChunkingStep", jobRepository)
                 .transactionManager(tx)
                 .reader(pagingItemReader)
@@ -99,7 +100,7 @@ class RemoteChunkingConfig {
     /** Manager: replies in, on its own group — one manager JVM at a time, or a second one eats the first's replies. */
     @Bean
     @Profile("manager")
-    IntegrationFlow chunkRepliesInboundFlow(QueueChannel chunkReplies, ConsumerFactory<?, ?> bootConsumers) {
+    IntegrationFlow chunkRepliesInboundFlow(DirectChannel chunkReplies, ConsumerFactory<?, ?> bootConsumers) {
         var container = byteListenerContainer(bootConsumers, "settlement-chunk-manager", CHUNK_REPLIES_TOPIC);
         return IntegrationFlow.from(Kafka.messageDrivenChannelAdapter(container))
                 .transform(Transformers.deserializer(ALLOWED_CLASSES))

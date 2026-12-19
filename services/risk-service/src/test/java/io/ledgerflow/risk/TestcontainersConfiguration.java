@@ -19,7 +19,7 @@ public class TestcontainersConfiguration {
     @Bean
     @ServiceConnection
     PostgreSQLContainer postgres() {
-        return new PostgreSQLContainer("postgres:17")
+        return new PostgreSQLContainer("postgres:18")
                 .withCreateContainerCmdModifier(cmd -> cmd.withName("ledgerflow-test-risk-postgres-" + suffix))
                 .withLabel("com.docker.compose.project", "ledgerflow");
     }
@@ -27,7 +27,7 @@ public class TestcontainersConfiguration {
     @Bean
     @ServiceConnection
     RedpandaContainer redpanda() {
-        return new RedpandaContainer("redpandadata/redpanda:v25.2.1")
+        return new RedpandaContainer("redpandadata/redpanda:v26.2.3")
                 .withCreateContainerCmdModifier(cmd -> cmd.withName("ledgerflow-test-risk-redpanda-" + suffix))
                 .withLabel("com.docker.compose.project", "ledgerflow");
     }
@@ -35,7 +35,7 @@ public class TestcontainersConfiguration {
     @Bean
     @ServiceConnection(name = "redis")   // no Testcontainers module for Redis; Boot matches the plain image by name
     GenericContainer<?> redis() {
-        return new GenericContainer<>("redis:7-alpine")
+        return new GenericContainer<>("redis:8-alpine")
                 .withExposedPorts(6379)
                 .withCreateContainerCmdModifier(cmd -> cmd.withName("ledgerflow-test-risk-redis-" + suffix))
                 .withLabel("com.docker.compose.project", "ledgerflow");

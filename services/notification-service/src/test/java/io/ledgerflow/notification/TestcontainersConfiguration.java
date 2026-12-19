@@ -18,7 +18,7 @@ public class TestcontainersConfiguration {
     @Bean
     @ServiceConnection
     PostgreSQLContainer postgres() {
-        return new PostgreSQLContainer("postgres:17")
+        return new PostgreSQLContainer("postgres:18")
                 .withCreateContainerCmdModifier(cmd -> cmd.withName("ledgerflow-test-notification-postgres-" + suffix))
                 .withLabel("com.docker.compose.project", "ledgerflow");   // Docker Desktop groups by this label
     }
@@ -26,7 +26,7 @@ public class TestcontainersConfiguration {
     @Bean
     @ServiceConnection
     RedpandaContainer redpanda() {
-        return new RedpandaContainer("redpandadata/redpanda:v25.2.1")
+        return new RedpandaContainer("redpandadata/redpanda:v26.2.3")
                 .withCreateContainerCmdModifier(cmd -> cmd.withName("ledgerflow-test-notification-redpanda-" + suffix))
                 .withLabel("com.docker.compose.project", "ledgerflow");
     }
